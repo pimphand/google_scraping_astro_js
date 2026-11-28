@@ -8,6 +8,7 @@ services:
       PORT: 3001
       TRUST_PROXY: "true"
       DATABASE_URL: ${DATABASE_URL}
+      AUTH_SECRET: ${AUTH_SECRET}
       LIGHTPANDA_CDP_URL: ws://lightpanda:9222
     depends_on: [redis, lightpanda]
     networks: [default, database_network]
