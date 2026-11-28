@@ -68,4 +68,5 @@ jobs:
           docker compose up -d --build web
           docker compose up -d --no-deps --force-recreate nginx
           curl --fail --silent --show-error --location --max-time 10 --retry 6 --retry-all-errors --output /dev/null http://127.0.0.1:3000/
+          curl --fail --silent --show-error --max-time 10 http://127.0.0.1:3000/theme-init.js | cmp apps/web/public/theme-init.js -
           docker image prune -f

@@ -24,7 +24,7 @@ ENV PORT=4321
 # workspace layout: Node resolves them from the entry's parent directories.
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/web/node_modules ./apps/web/node_modules
-COPY --from=build /app/apps/web/dist ./apps/web/dist
+COPY --from=build --chown=node:node /app/apps/web/dist ./apps/web/dist
 COPY --from=build /app/apps/web/package.json ./apps/web/package.json
 USER node
 EXPOSE 4321
