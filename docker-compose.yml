@@ -26,6 +26,27 @@ services:
       - default
       - database_network
 
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: ${WEB_IMAGE:-gmaps-web:local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4321
+      API_URL: http://api:3001
+    expose:
+      - "4321"
+    depends_on:
+      - api
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+
   lightpanda:
     image: lightpanda/browser:latest
     command: lightpanda serve --host 0.0.0.0 --port 9222 --obey-robots --log-format pretty --log-level info
@@ -60,6 +81,7 @@ services:
       - ./apps/web/dist:/usr/share/nginx/html:ro
     depends_on:
       - api
+      - web
     security_opt:
       - no-new-privileges:true
 
