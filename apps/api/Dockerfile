@@ -18,14 +18,22 @@ COPY apps/api ./apps/api
 RUN npm run build --workspace=@gmaps/validation \
  && npm run build --workspace=@gmaps/providers \
  && npm run build --workspace=@gmaps/database \
- && npm run build --workspace=@gmaps/api \
- && npm prune --omit=dev
+ && npm run build --workspace=@gmaps/api
 
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/apps/api/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
+# @gmaps/* in node_modules are symlinks to packages/*, so the workspace packages must exist at runtime
+COPY --from=build /app/packages/validation/package.json ./packages/validation/package.json
+COPY --from=build /app/packages/validation/dist ./packages/validation/dist
+COPY --from=build /app/packages/validation/node_modules ./packages/validation/node_modules
+COPY --from=build /app/packages/providers/package.json ./packages/providers/package.json
+COPY --from=build /app/packages/providers/dist ./packages/providers/dist
+COPY --from=build /app/packages/providers/node_modules ./packages/providers/node_modules
+COPY --from=build /app/packages/database/package.json ./packages/database/package.json
+COPY --from=build /app/packages/database/dist ./packages/database/dist
 COPY --from=build /app/apps/api/package.json ./
 USER node
 EXPOSE 3001
