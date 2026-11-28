@@ -343,7 +343,7 @@ export { app };
 
 // Only auto-listen when run directly, never when imported (test/inject).
 const entry = process.argv[1] ?? "";
-if (/apps[/\\]api[/\\](src[/\\]index\.ts|dist[/\\]index\.js)$/.test(entry)) {
+if (/(apps[/\\]api[/\\](src[/\\]index\.ts|dist[/\\]index\.js)|^\/app\/dist\/index\.js)$/.test(entry)) {
   const port = Number(process.env.PORT ?? 3001);
   await app.listen({ port, host: "0.0.0.0" });
   attachMapsProgressWebSocket(app.server);
