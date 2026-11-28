@@ -87,30 +87,7 @@ const terminal = (st: string) => ["completed", "failed", "blocked", "cancelled"]
 
       <div><a href="/jobs"><Button variant="outline">Kembali ke Scraping Jobs</Button></a></div>
 
-      {!terminal(job.status) && <script>
-        const card = document.getElementById("job-detail");
-        const jobId = card?.dataset.jobId ?? "";
-        const stageLabel: Record<string, string> = { queued: "Menunggu antrean", searching: "Mencari daftar tempat", detail: "Membaca detail tempat", saving: "Menyimpan ke direktori", done: "Selesai" };
-        const terminal = ["completed", "failed", "blocked", "cancelled"];
-        const setText = (selector: string, value: string) => { const el = card?.querySelector<HTMLElement>(selector); if (el) el.textContent = value; };
-        const timer = setInterval(async () => {
-          const response = await fetch(`/api/jobs/maps/${encodeURIComponent(jobId)}`);
-          if (!response.ok) return;
-          const { job } = await response.json();
-          setText("[data-status]", job.status);
-          setText("[data-stage]", stageLabel[job.stage] ?? job.stage);
-          setText("[data-percent]", `${job.progress}%`);
-          setText("[data-total]", String(job.total));
-          setText("[data-processed]", String(job.processed));
-          setText("[data-saved]", `${job.saved}/${job.saveTotal}`);
-          const bar = card?.querySelector<HTMLElement>("[data-bar]");
-          if (bar) bar.style.width = `${job.progress}%`;
-          card?.querySelector('[role="progressbar"]')?.setAttribute("aria-valuenow", String(job.progress));
-          const err = card?.querySelector<HTMLElement>("[data-error]");
-          if (err) { err.textContent = job.error ?? ""; err.classList.toggle("hidden", !job.error); }
-          if (terminal.includes(job.status)) { clearInterval(timer); location.reload(); }
-        }, 2000);
-      </script>}
+      {!terminal(job.status) && <script is:inline src="/map-job-progress.js" defer></script>}
     </div>
   )}
 </Layout>

@@ -35,13 +35,4 @@ const { params, links } = Astro.props;
   </CardContent>
 </Card>
 
-<script>
-  document.querySelectorAll("form[data-scrape]").forEach(form => {
-    form.addEventListener("submit", () => {
-      const button = form.querySelector("button");
-      if (button) button.disabled = true;
-      const status = form.querySelector('[role="status"]');
-      if (status) status.textContent = "Mengambil data tempat…";
-    });
-  });
-</script>
+<script is:inline src="/maps-preview.js" defer></script>

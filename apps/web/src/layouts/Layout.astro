@@ -19,13 +19,7 @@ const displayName = (user?.name || user?.email?.split('@')[0] || '').trim()
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="light dark" />
 <title>{title} — GMaps Leads</title>
-<script is:inline>
-  try {
-    var t = localStorage.getItem('gmaps-theme')
-    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-    if (t === 'dark') document.documentElement.classList.add('dark')
-  } catch (e) { /* default terang */ }
-</script>
+<script is:inline src="/theme-init.js"></script>
 </head>
 <body>
 {authed ? (

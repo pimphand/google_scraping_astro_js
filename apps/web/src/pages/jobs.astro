@@ -106,30 +106,7 @@ const toneFor = (st: string) =>
     </CardContent>
   </Card>}
 
-  {mapsJob && !["completed","failed","blocked"].includes(mapsJob.status) && <script>
-    const card = document.querySelector<HTMLElement>("[data-job-id]");
-    const progress = card?.querySelector<HTMLElement>("[data-progress]");
-    const bar = card?.querySelector<HTMLElement>('[role="progressbar"] > div');
-    const jobSocket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/jobs/maps/${encodeURIComponent(card?.dataset.jobId ?? "")}/ws`);
-    let finished = false;
-    jobSocket.onmessage = event => {
-      const job = JSON.parse(event.data);
-      if (progress) progress.textContent = `${job.stage} · ${job.progress}% · ${job.stage === "saving" ? job.saved : job.processed} / ${job.stage === "saving" ? job.saveTotal : job.total}`;
-      if (bar) bar.style.width = `${job.progress}%`;
-      if (["completed","failed","blocked"].includes(job.status)) { finished = true; jobSocket.close(); location.reload(); }
-    };
-    jobSocket.onerror = () => jobSocket.close();
-    const interval = setInterval(async () => {
-      if (jobSocket.readyState === WebSocket.OPEN) return;
-      if (finished || !card?.dataset.jobId) return clearInterval(interval);
-      const response = await fetch(`/api/jobs/maps/${encodeURIComponent(card.dataset.jobId)}`);
-      if (!response.ok) return;
-      const {job} = await response.json();
-      if (progress) progress.textContent = `${job.stage} · ${job.progress}% · ${job.stage === "saving" ? job.saved : job.processed} / ${job.stage === "saving" ? job.saveTotal : job.total}`;
-      if (bar) bar.style.width = `${job.progress}%`;
-      if (["completed","failed","blocked"].includes(job.status)) location.reload();
-    }, 2000);
-  </script>}
+  {mapsJob && !["completed","failed","blocked"].includes(mapsJob.status) && <script is:inline src="/job-progress.js" defer></script>}
 
   {mapQuery && (
     <Card class="mb-4">
