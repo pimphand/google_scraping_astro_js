@@ -1,0 +1,69 @@
+name: cd
+# Push ke main → build & push image API ke GHCR → SSH ke server Ubuntu →
+# pull + up -d. Secrets yang wajib diisi (repo Settings → Secrets → Actions):
+#   SSH_HOST, SSH_USER, SSH_KEY (private key), SSH_PORT (opsional, default 22),
+#   APP_DIR (opsional, default /opt/gmaps),
+#   GHCR_USER + GHCR_TOKEN (opsional, hanya bila image GHCR masih private).
+# Server wajib punya: docker + compose plugin, network database_network,
+# container postgres di network itu, dan file .env berisi DATABASE_URL +
+# AUTH_SECRET (+ PROVIDER/GOOGLE_PLACES_API_KEY bila pakai data Google).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}-api
+          tags: |
+            type=raw,value=latest
+            type=sha
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          envs: IMAGE_REF,APP_DIR,GHCR_USER,GHCR_TOKEN
+        env:
+          IMAGE_REF: ghcr.io/${{ github.repository }}-api:latest
+          APP_DIR: ${{ secrets.APP_DIR }}
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        script: |
+          set -e
+          cd "${APP_DIR:-/opt/gmaps}"
+          if [ -n "$GHCR_USER" ] && [ -n "$GHCR_TOKEN" ]; then
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          fi
+          export API_IMAGE="$IMAGE_REF"
+          docker compose pull api
+          docker compose up -d
+          docker image prune -f

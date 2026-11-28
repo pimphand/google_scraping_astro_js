@@ -1,0 +1,4 @@
+interface:
+  display_name: "Security Audit Agent"
+  short_description: "Audit Node.js, Astro, Vue and deployment security"
+  default_prompt: "Audit this repository for security vulnerabilities and report verified findings."

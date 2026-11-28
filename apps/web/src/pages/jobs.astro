@@ -1,0 +1,206 @@
+---
+import { mapsPreview } from "../lib/maps-preview";
+import MapsPreview from "../components/MapsPreview.astro";
+import Layout from "../layouts/Layout.astro";
+import { api, sessionCookie } from "../lib/api";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+
+const ctx = sessionCookie(Astro);
+const me = await api(ctx, "/api/auth/me");
+if (!me.data || (me.data as { user: unknown }).user == null) return Astro.redirect("/login");
+const user = (me.data as { user: { email: string; name?: string | null; roles: string[] } }).user;
+const canCreate = user.roles.some((r) => ["operator", "admin", "super_admin"].includes(r));
+const prov = await api(ctx, "/api/providers/status");
+const provActive = String((prov.data as { active?: unknown } | null)?.active ?? "disabled");
+const searchAvailable = provActive === "mock" || provActive === "google_places";
+let error: string | null = null;
+let ok: string | null = null;
+type Biz = { googleMapUrl?: string; reviews?: number | null; businessData?: Record<string,unknown>; mapsUrl?: string; placeId?: string; name?: string; address?: string | null; city?: string | null; rating?: number | null; reviewCount?: number | null; review_count?: number | null };
+const mapsParams = new URLSearchParams(Astro.url.searchParams);
+let mapsJobId = Astro.cookies.get("mapsJobId")?.value ?? null;
+let mapsJob: {status:string;stage:string;progress:number;processed:number;total:number;saved:number;saveTotal:number;error:string|null;results?:Biz[]} | null = null;
+if (mapsJobId) {
+  const r = await api(ctx, `/api/jobs/maps/${encodeURIComponent(mapsJobId)}`);
+  if (r.status === 200) mapsJob = (r.data as {job: typeof mapsJob}).job;
+  if (mapsJob && ["completed","failed","blocked"].includes(mapsJob.status)) Astro.cookies.delete("mapsJobId",{path:"/"});
+}
+let links: string[] = [];
+let mapQuery: string | null = null;
+let mapRows: Biz[] = [];
+const mapsLink = (b: Biz) => {
+  if (b.googleMapUrl?.startsWith("https://www.google.com/maps/place/")) return b.googleMapUrl;
+  if (b.mapsUrl?.startsWith("https://www.google.com/maps/place/")) return b.mapsUrl;
+  const query = [b.name, b.address].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+};
+if (Astro.request.method === "POST" && canCreate) {
+  const form = await Astro.request.formData();
+  const mode = form.get("mode");
+  if (mode === "maps") {
+    for (const field of ["maps", "keywords", "latitude", "longitude", "zoom"]) {
+      mapsParams.set(field, String(form.get(field) ?? ""));
+    }
+    try {
+      links = mapsPreview(mapsParams);
+      const response = await api(ctx,"/api/jobs/maps",{method:"POST",body:{url:links[0]}});
+      const data = response.data as {error?:string;job?:{id:string}};
+      if (response.status >= 400 || !data.job) throw new Error(data.error ?? "Job gagal dibuat.");
+      Astro.cookies.set("mapsJobId",data.job.id,{httpOnly:true,sameSite:"lax",path:"/",maxAge:3600});
+    } catch (e) { error = e instanceof Error ? e.message : "Job gagal dibuat."; }
+  } else if (mode === "single" && searchAvailable) {
+    const city = String(form.get("city") ?? "").trim();
+    const keyword = String(form.get("keyword") ?? "").trim();
+    const r = await api(ctx, "/api/jobs", {
+      method: "POST",
+      body: { type: "city", city, keyword, maxResults: 20 },
+    });
+    if (r.status >= 400) error = "Pencarian gagal: periksa kota dan keyword, lalu coba lagi.";
+    else {
+      const job = (r.data as { job?: { resultCount?: number; duplicateCount?: number } }).job;
+      const n = job?.resultCount ?? 0;
+      const d = job?.duplicateCount ?? 0;
+      ok = `Job selesai — ${n} bisnis baru tersimpan${d > 0 ? `, ${d} duplikat dilewati` : ""}.`;
+      mapQuery = `${keyword} ${city}`;
+      const found = await api(ctx, `/api/businesses?q=${encodeURIComponent(keyword)}&limit=20&sort=rating&order=desc`);
+      mapRows = ((found.data as { rows?: Biz[] }).rows) ?? [];
+    }
+  } else if (mode === "bulk" && searchAvailable) {
+    const r = await api(ctx, "/api/jobs/bulk", {
+      method: "POST",
+      body: {
+        cities: String(form.get("cities") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+        keywords: String(form.get("keywords") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+        maxResultsPerCombo: 10,
+      },
+    });
+    if (r.status >= 400) error = "Bulk gagal: maksimal 25 kombinasi kota × keyword.";
+    else { const n = (r.data as { jobs?: unknown[] }).jobs?.length ?? 0; ok = `Bulk selesai — ${n} kombinasi diproses.`; }
+  }
+}
+const hist = await api(ctx, "/api/jobs");
+type Job = { id: string; type?: string; status?: string; resultCount?: number; result_count?: number; createdAt?: string; created_at?: string };
+const jobs = (((hist.data as { jobs?: Job[] }).jobs) ?? []).slice(0, 30);
+const toneFor = (st: string) =>
+  st === "completed" ? "default" : st === "failed" ? "destructive" : st === "running" ? "secondary" : "outline";
+---
+<Layout title="Scraping Jobs" user={user}>
+  <p slot="desc">Jalankan pencarian baru atau pantau riwayat pekerjaan.</p>
+  <p class="mb-4 rounded-md border p-3 text-xs text-muted-foreground">
+    {searchAvailable ? `Sumber data: ${provActive === "mock" ? "data uji" : "Google Places API"}.` : "Mode tanpa API key: data diambil langsung dari halaman hasil Google Maps (nama, alamat, telepon, website, rating, ulasan bila tampil). Jika Google membatasi akses, job berstatus blocked dan berhenti sendiri."}
+  </p>
+  {error && <p role="alert" class="mb-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+  {ok && <p role="status" class="mb-4 rounded-md border p-3 text-sm"><b>Berhasil.</b> {ok} <a class="underline" href="/businesses">Lihat direktori</a>.</p>}
+
+  {canCreate && <MapsPreview params={mapsParams} links={[]} />}
+  {mapsJob && <Card class="mb-4" id="maps-job" data-job-id={mapsJobId}>
+    <CardHeader><CardTitle>Pengambilan Google Maps</CardTitle><CardDescription>{mapsJob.status} · tahap {mapsJob.stage} · {mapsJob.saved}/{mapsJob.saveTotal} tersimpan</CardDescription></CardHeader>
+    <CardContent>
+      <a class="mb-2 inline-block text-sm underline" href={`/jobs/maps/${encodeURIComponent(mapsJobId ?? "")}`}>Lihat detail proses</a>
+      <div class="h-3 overflow-hidden rounded bg-muted" role="progressbar" aria-valuenow={mapsJob.progress} aria-valuemin="0" aria-valuemax="100"><div class="h-full bg-primary" style={`width:${mapsJob.progress}%`}></div></div>
+      <p class="mt-2 text-sm" data-progress>{mapsJob.progress}% · {mapsJob.stage === "saving" ? mapsJob.saved : mapsJob.processed} / {mapsJob.stage === "saving" ? mapsJob.saveTotal : mapsJob.total}</p>
+      {mapsJob.error && <p role="alert">{mapsJob.error}</p>}
+    </CardContent>
+  </Card>}
+
+  {mapsJob && !["completed","failed","blocked"].includes(mapsJob.status) && <script>
+    const card = document.querySelector<HTMLElement>("[data-job-id]");
+    const progress = card?.querySelector<HTMLElement>("[data-progress]");
+    const bar = card?.querySelector<HTMLElement>('[role="progressbar"] > div');
+    const jobSocket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/jobs/maps/${encodeURIComponent(card?.dataset.jobId ?? "")}/ws`);
+    let finished = false;
+    jobSocket.onmessage = event => {
+      const job = JSON.parse(event.data);
+      if (progress) progress.textContent = `${job.stage} · ${job.progress}% · ${job.stage === "saving" ? job.saved : job.processed} / ${job.stage === "saving" ? job.saveTotal : job.total}`;
+      if (bar) bar.style.width = `${job.progress}%`;
+      if (["completed","failed","blocked"].includes(job.status)) { finished = true; jobSocket.close(); location.reload(); }
+    };
+    jobSocket.onerror = () => jobSocket.close();
+    const interval = setInterval(async () => {
+      if (jobSocket.readyState === WebSocket.OPEN) return;
+      if (finished || !card?.dataset.jobId) return clearInterval(interval);
+      const response = await fetch(`/api/jobs/maps/${encodeURIComponent(card.dataset.jobId)}`);
+      if (!response.ok) return;
+      const {job} = await response.json();
+      if (progress) progress.textContent = `${job.stage} · ${job.progress}% · ${job.stage === "saving" ? job.saved : job.processed} / ${job.stage === "saving" ? job.saveTotal : job.total}`;
+      if (bar) bar.style.width = `${job.progress}%`;
+      if (["completed","failed","blocked"].includes(job.status)) location.reload();
+    }, 2000);
+  </script>}
+
+  {mapQuery && (
+    <Card class="mb-4">
+      <CardHeader>
+        <CardTitle>Hasil Pencarian</CardTitle>
+        <CardDescription>{mapRows.length} bisnis tersimpan untuk “{mapQuery}”. Klik nama untuk mencari lokasi di Google Maps.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {mapRows.length === 0 ? (
+          <p class="text-sm text-muted-foreground">Belum ada baris tersimpan yang cocok. Coba buka <a class="underline" href="/businesses">direktori</a>.</p>
+        ) : (
+          <ul class="grid max-h-80 gap-2 overflow-y-auto pr-1">
+            {mapRows.map((b) => (
+              <li class="rounded-md border p-3 text-sm">
+                <a class="font-medium underline-offset-4 hover:underline" href={mapsLink(b)} target="_blank" rel="noopener">{b.name}</a>
+                <p class="text-xs text-muted-foreground">{b.address ?? "Alamat tidak tersedia"}{b.rating != null ? ` · ★ ${b.rating}` : ""}{(b.reviewCount ?? b.review_count) != null ? ` · ${b.reviewCount ?? b.review_count} ulasan` : ""}</p>
+                {b.businessData && <details><summary>Detail bisnis</summary><dl class="grid gap-1 text-sm">{Object.entries(b.businessData).filter(([,v]) => v != null).map(([k,v]) => <div><dt class="font-medium">{k}</dt><dd class="break-words">{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd></div>)}</dl></details>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )}
+
+  {canCreate && searchAvailable && (
+    <div class="grid gap-4 md:grid-cols-2">
+      <Card>
+        <CardHeader><CardTitle>Cari per kota</CardTitle><CardDescription>Satu kota + satu keyword. Maksimal 20 hasil per pencarian.</CardDescription></CardHeader>
+        <CardContent>
+          <form method="post" class="grid gap-3">
+            <label class="grid gap-1 text-xs font-medium">Kota<span class="font-normal text-muted-foreground">cth. Surabaya</span><Input name="city" required placeholder="Surabaya" /></label>
+            <label class="grid gap-1 text-xs font-medium">Keyword<span class="font-normal text-muted-foreground">cth. Coffee Shop</span><Input name="keyword" required placeholder="Coffee Shop" /></label>
+            <div><Button name="mode" value="single" type="submit">Jalankan pencarian</Button></div>
+          </form>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle>Bulk search</CardTitle><CardDescription>Beberapa kota × beberapa keyword. Maksimal 25 kombinasi, 10 hasil per kombinasi.</CardDescription></CardHeader>
+        <CardContent>
+          <form method="post" class="grid gap-3">
+            <label class="grid gap-1 text-xs font-medium">Kota (pisahkan koma)<Input name="cities" placeholder="Surabaya, Malang, Bandung" /></label>
+            <label class="grid gap-1 text-xs font-medium">Keyword (pisahkan koma)<Input name="keywords" placeholder="Kopi, Bengkel" /></label>
+            <div><Button name="mode" value="bulk" type="submit">Jalankan bulk</Button></div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  )}
+
+  <Card class="mt-4">
+    <CardHeader><CardTitle>Riwayat (30 terbaru)</CardTitle></CardHeader>
+    <CardContent>
+      {jobs.length === 0 ? (
+        <p class="text-center text-sm text-muted-foreground">Belum ada job.{canCreate ? " Jalankan pencarian pertama lewat kartu di atas." : ""}</p>
+      ) : (
+        <Table>
+          <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>Tipe</TableHead><TableHead>Status</TableHead><TableHead class="text-right">Hasil</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {jobs.map((j) => (
+              <TableRow>
+                <TableCell class="max-w-30 truncate" title={String(j.id)}>{String(j.id).slice(0, 8)}…</TableCell>
+                <TableCell>{String(j.type ?? "–")}</TableCell>
+                <TableCell><Badge variant={toneFor(String(j.status ?? ""))}>{String(j.status ?? "–")}</Badge></TableCell>
+                <TableCell class="text-right tabular-nums">{String(j.resultCount ?? j.result_count ?? "–")}</TableCell>
+                <TableCell class="text-muted-foreground">{String(j.createdAt ?? j.created_at ?? "–").slice(0, 19).replace("T", " ")}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </CardContent>
+  </Card>
+</Layout>

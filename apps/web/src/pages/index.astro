@@ -1,0 +1,92 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { api, sessionCookie } from "../lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { Badge } from "../components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+
+const ctx = sessionCookie(Astro);
+const me = await api(ctx, "/api/auth/me");
+if (!me.data || (me.data as { user: unknown }).user == null) return Astro.redirect("/login");
+const user = (me.data as { user: { email: string; name?: string | null; roles: string[] } }).user;
+const stats = await api(ctx, "/api/dashboard/statistics");
+if (stats.status >= 400) return new Response("Statistik gagal dimuat.", { status: 502 });
+const s = stats.data as {
+  businesses: { total: number; withWebsite: number; withPhone: number; avgRating: number | null };
+  jobs: { total: number; byStatus: Record<string, number> };
+  leads: { total: number; byStatus: Record<string, number> };
+};
+const hist = await api(ctx, "/api/jobs");
+type Job = { id: string; type?: string; status?: string; resultCount?: number; result_count?: number; createdAt?: string; created_at?: string };
+const jobs = (((hist.data as { jobs?: Job[] }).jobs) ?? []).slice(0, 5);
+const maxJob = Math.max(1, ...Object.values(s.jobs.byStatus));
+const toneFor = (st: string) =>
+  st === "completed" ? "default" : st === "failed" ? "destructive" : st === "running" ? "secondary" : "outline";
+const canCreate = user.roles.some((r) => ["operator", "admin", "super_admin"].includes(r));
+const cards = [
+  { label: "Total bisnis", value: String(s.businesses.total) },
+  { label: "Ada website", value: String(s.businesses.withWebsite) },
+  { label: "Ada telepon", value: String(s.businesses.withPhone) },
+  { label: "Rata-rata rating", value: s.businesses.avgRating == null ? "–" : Number(s.businesses.avgRating).toFixed(2) },
+  { label: "Total jobs", value: String(s.jobs.total) },
+  { label: "Total leads", value: String(s.leads.total) },
+];
+---
+<Layout title="Overview" user={user}>
+  <p slot="desc">Ringkasan direktori bisnis, pekerjaan scraping, dan prospek hari ini.{canCreate ? "" : " Anda dalam mode lihat saja."}</p>
+  <div class="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
+    {cards.map((c) => (
+      <Card><CardHeader class="pb-2"><CardTitle class="text-sm font-medium text-muted-foreground">{c.label}</CardTitle></CardHeader>
+      <CardContent><div class="text-2xl font-bold tabular-nums">{c.value}</div></CardContent></Card>
+    ))}
+  </div>
+  <div class="mt-4 grid gap-4 md:grid-cols-2">
+    <Card>
+      <CardHeader><CardTitle>Jobs per status</CardTitle></CardHeader>
+      <CardContent>
+        {Object.keys(s.jobs.byStatus).length === 0 && <p class="text-sm text-muted-foreground">Belum ada job. <a class="underline" href="/jobs">Jalankan scraping pertama</a>.</p>}
+        {Object.entries(s.jobs.byStatus).map(([k, v]) => (
+          <div class="flex items-center gap-3 py-1.5">
+            <Badge variant={toneFor(k)}>{k}</Badge>
+            <div class="h-2 flex-1 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full bg-primary" style={`width:${Math.round((v / maxJob) * 100)}%`}></div></div>
+            <span class="text-sm tabular-nums text-muted-foreground">{v}</span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+    <Card>
+      <CardHeader><CardTitle>Leads per status</CardTitle></CardHeader>
+      <CardContent>
+        {Object.keys(s.leads.byStatus).length === 0 && <p class="text-sm text-muted-foreground">Belum ada lead.</p>}
+        {Object.entries(s.leads.byStatus).map(([k, v]) => (
+          <div class="flex items-center justify-between border-b py-1.5 text-sm last:border-0">
+            <span>{k.replace("_", " ")}</span><span class="tabular-nums text-muted-foreground">{v}</span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  </div>
+  <Card class="mt-4">
+    <CardHeader><CardTitle>Job terbaru</CardTitle></CardHeader>
+    <CardContent>
+      {jobs.length === 0 ? (
+        <p class="text-sm text-muted-foreground">Belum ada aktivitas. Jalankan scraping pertama untuk melihat hasilnya di sini.</p>
+      ) : (
+        <Table>
+          <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>Tipe</TableHead><TableHead>Status</TableHead><TableHead class="text-right">Hasil</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {jobs.map((j) => (
+              <TableRow>
+                <TableCell class="max-w-32 truncate" title={String(j.id)}>{String(j.id).slice(0, 8)}…</TableCell>
+                <TableCell>{String(j.type ?? "–")}</TableCell>
+                <TableCell><Badge variant={toneFor(String(j.status ?? ""))}>{String(j.status ?? "–")}</Badge></TableCell>
+                <TableCell class="text-right tabular-nums">{String(j.resultCount ?? j.result_count ?? "–")}</TableCell>
+                <TableCell class="text-muted-foreground">{String(j.createdAt ?? j.created_at ?? "–").slice(0, 19).replace("T", " ")}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </CardContent>
+  </Card>
+</Layout>

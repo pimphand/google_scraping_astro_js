@@ -1,0 +1,62 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { api, sessionCookie } from "../lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+
+const ctx = sessionCookie(Astro);
+const me = await api(ctx, "/api/auth/me");
+if (!me.data || (me.data as { user: unknown }).user == null) return Astro.redirect("/login");
+const user = (me.data as { user: { email: string; name?: string | null; roles: string[] } }).user;
+let error: string | null = null;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  if (form.get("action") === "move") {
+    const r = await api(ctx, "/api/leads/" + form.get("id"), { method: "PATCH", body: { status: form.get("status") } });
+    if (r.status >= 400) error = "Gagal memindahkan lead.";
+    else return Astro.redirect(Astro.url.pathname);
+  }
+}
+const board = await api(ctx, "/api/leads/board");
+type Lead = { id: string; name: string; status: string; score: number | null };
+const lanes = ((board.data as { board?: Record<string, Lead[]> }).board) ?? {};
+const order = ["new", "qualified", "contacted", "interested", "follow_up", "converted", "rejected"];
+const shown = order.filter((s) => lanes[s]);
+const total = shown.reduce((n, s) => n + lanes[s].length, 0);
+const label = (s: string) => s.replace("_", " ");
+const toneFor = (s: string) =>
+  s === "converted" ? "default" : s === "rejected" ? "destructive" : s === "new" ? "secondary" : "outline";
+const selectCls = "border-input bg-background flex h-8 w-full rounded-md border px-2 text-xs shadow-xs";
+---
+<Layout title="Lead Management" user={user}>
+  <p slot="desc">{total} prospek di {shown.length} tahap · skor dari kelengkapan kontak, rating, dan ulasan.</p>
+  {error && <p role="alert" class="mb-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+  {shown.length === 0 ? (
+    <Card><CardContent class="pt-6"><p class="text-center text-sm text-muted-foreground">Belum ada lead. Lead dibuat dari bisnis di direktori lewat API <code>POST /api/leads</code> — skor terisi otomatis.</p></CardContent></Card>
+  ) : (
+    <div class="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {shown.map((s) => (
+        <Card>
+          <CardHeader class="pb-2"><CardTitle class="flex items-center justify-between text-sm"><Badge variant={toneFor(s)}>{label(s)}</Badge><span class="tabular-nums text-muted-foreground">{lanes[s].length}</span></CardTitle></CardHeader>
+          <CardContent class="grid gap-2">
+            {lanes[s].slice(0, 20).map((l) => (
+              <div class="rounded-md border p-2.5 text-sm">
+                <div class="font-medium">{l.name}</div>
+                <div class="py-1"><Badge variant="outline">skor {l.score ?? "–"}</Badge></div>
+                <form method="post" class="flex gap-1.5" aria-label={`Pindahkan ${l.name}`}>
+                  <input type="hidden" name="action" value="move" />
+                  <input type="hidden" name="id" value={String(l.id)} />
+                  <select name="status" aria-label="Status baru" class={selectCls}>
+                    {order.map((o) => <option value={o} selected={o === l.status}>{label(o)}</option>)}
+                  </select>
+                  <Button variant="ghost" size="sm" type="submit">Pindah</Button>
+                </form>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  )}
+</Layout>

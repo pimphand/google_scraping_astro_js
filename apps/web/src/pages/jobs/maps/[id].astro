@@ -1,0 +1,116 @@
+---
+import Layout from "../../../layouts/Layout.astro";
+import { api, sessionCookie } from "../../../lib/api";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
+import { Badge } from "../../../components/ui/badge";
+import { Button } from "../../../components/ui/button";
+
+const ctx = sessionCookie(Astro);
+const me = await api(ctx, "/api/auth/me");
+if (!me.data || (me.data as { user: unknown }).user == null) return Astro.redirect("/login");
+const user = (me.data as { user: { email: string; name?: string | null; roles: string[] } }).user;
+
+type Result = { name?: string; address?: string | null; phone?: string | null; rating?: number | null; reviewCount?: number | null; googleMapUrl?: string | null; website?: string | null };
+type MapsJob = { id: string; status: string; stage: string; progress: number; total: number; processed: number; saveTotal: number; saved: number; error: string | null; results?: Result[] };
+
+const id = Astro.params.id ?? "";
+const r = await api(ctx, `/api/jobs/maps/${encodeURIComponent(id)}`);
+const job = r.status === 200 ? (r.data as { job: MapsJob }).job : null;
+const notFound = r.status === 404;
+
+const stageLabel: Record<string, string> = {
+  queued: "Menunggu antrean",
+  searching: "Mencari daftar tempat",
+  detail: "Membaca detail tempat",
+  saving: "Menyimpan ke direktori",
+  done: "Selesai",
+};
+const toneFor = (st: string) =>
+  st === "completed" ? "default" : st === "failed" || st === "blocked" ? "destructive" : "secondary";
+const terminal = (st: string) => ["completed", "failed", "blocked", "cancelled"].includes(st);
+---
+<Layout title="Detail Pengambilan Google Maps" user={user}>
+  <p slot="desc">Pantau tahap dan hasil pengambilan data Google Maps.</p>
+  <nav aria-label="Breadcrumb" class="mb-4 text-sm text-muted-foreground">
+    <a class="underline" href="/jobs">Scraping Jobs</a> / <span>Detail</span>
+  </nav>
+
+  {notFound || !job ? (
+    <Card>
+      <CardHeader><CardTitle>Job tidak ditemukan</CardTitle><CardDescription>Job mungkin sudah kedaluwarsa atau bukan milik akun ini.</CardDescription></CardHeader>
+      <CardContent><a href="/jobs"><Button variant="outline">Kembali ke Scraping Jobs</Button></a></CardContent>
+    </Card>
+  ) : (
+    <div class="grid gap-4">
+      <Card id="job-detail" data-job-id={job.id} data-terminal={terminal(job.status) ? "1" : "0"}>
+        <CardHeader>
+          <div class="flex items-center justify-between gap-2">
+            <CardTitle>Pengambilan Google Maps</CardTitle>
+            <Badge variant={toneFor(job.status)} data-status>{job.status}</Badge>
+          </div>
+          <CardDescription data-stage>{stageLabel[job.stage] ?? job.stage}</CardDescription>
+        </CardHeader>
+        <CardContent class="grid gap-3">
+          <div class="h-3 overflow-hidden rounded bg-muted" role="progressbar" aria-valuenow={job.progress} aria-valuemin="0" aria-valuemax="100" aria-label="Progres pengambilan">
+            <div class="h-full bg-primary transition-all" style={`width:${job.progress}%`} data-bar></div>
+          </div>
+          <dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <div><dt class="text-muted-foreground">Progres</dt><dd class="font-medium" data-percent>{job.progress}%</dd></div>
+            <div><dt class="text-muted-foreground">Ditemukan</dt><dd class="font-medium" data-total>{job.total}</dd></div>
+            <div><dt class="text-muted-foreground">Diproses</dt><dd class="font-medium" data-processed>{job.processed}</dd></div>
+            <div><dt class="text-muted-foreground">Tersimpan</dt><dd class="font-medium" data-saved>{job.saved}/{job.saveTotal}</dd></div>
+          </dl>
+          <p role="alert" class:list={["rounded-md bg-destructive/10 p-3 text-sm text-destructive", { hidden: !job.error }]} data-error>{job.error ?? ""}</p>
+          <p class="text-xs text-muted-foreground" data-updated>Memperbarui otomatis setiap 2 detik.</p>
+        </CardContent>
+      </Card>
+
+      {job.results && (
+        <Card>
+          <CardHeader><CardTitle>Hasil</CardTitle><CardDescription>{job.results.length} tempat dari pengambilan ini.</CardDescription></CardHeader>
+          <CardContent>
+            {job.results.length === 0 ? (
+              <p class="text-sm text-muted-foreground">Tidak ada tempat yang ditemukan.</p>
+            ) : (
+              <ul class="grid max-h-[32rem] gap-2 overflow-y-auto pr-1">
+                {job.results.map((b) => (
+                  <li class="rounded-md border p-3 text-sm">
+                    {b.googleMapUrl ? <a class="font-medium underline-offset-4 hover:underline" href={b.googleMapUrl} target="_blank" rel="noopener">{b.name}</a> : <span class="font-medium">{b.name}</span>}
+                    <p class="text-xs text-muted-foreground">{b.address ?? "Alamat tidak tersedia"}{b.phone ? ` · ${b.phone}` : ""}{b.rating != null ? ` · ★ ${b.rating}` : ""}{b.reviewCount != null ? ` · ${b.reviewCount} ulasan` : ""}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <div><a href="/jobs"><Button variant="outline">Kembali ke Scraping Jobs</Button></a></div>
+
+      {!terminal(job.status) && <script>
+        const card = document.getElementById("job-detail");
+        const jobId = card?.dataset.jobId ?? "";
+        const stageLabel: Record<string, string> = { queued: "Menunggu antrean", searching: "Mencari daftar tempat", detail: "Membaca detail tempat", saving: "Menyimpan ke direktori", done: "Selesai" };
+        const terminal = ["completed", "failed", "blocked", "cancelled"];
+        const setText = (selector: string, value: string) => { const el = card?.querySelector<HTMLElement>(selector); if (el) el.textContent = value; };
+        const timer = setInterval(async () => {
+          const response = await fetch(`/api/jobs/maps/${encodeURIComponent(jobId)}`);
+          if (!response.ok) return;
+          const { job } = await response.json();
+          setText("[data-status]", job.status);
+          setText("[data-stage]", stageLabel[job.stage] ?? job.stage);
+          setText("[data-percent]", `${job.progress}%`);
+          setText("[data-total]", String(job.total));
+          setText("[data-processed]", String(job.processed));
+          setText("[data-saved]", `${job.saved}/${job.saveTotal}`);
+          const bar = card?.querySelector<HTMLElement>("[data-bar]");
+          if (bar) bar.style.width = `${job.progress}%`;
+          card?.querySelector('[role="progressbar"]')?.setAttribute("aria-valuenow", String(job.progress));
+          const err = card?.querySelector<HTMLElement>("[data-error]");
+          if (err) { err.textContent = job.error ?? ""; err.classList.toggle("hidden", !job.error); }
+          if (terminal.includes(job.status)) { clearInterval(timer); location.reload(); }
+        }, 2000);
+      </script>}
+    </div>
+  )}
+</Layout>

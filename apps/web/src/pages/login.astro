@@ -1,0 +1,51 @@
+---
+import Layout from "../layouts/Layout.astro";
+import LoginForm from "../components/blocks/login-02/components/LoginForm.vue";
+import { ScanSearch } from "lucide-vue-next";
+
+const BASE = process.env.API_URL ?? "http://localhost:3001";
+let error: string | null = null;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const res = await fetch(BASE + "/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
+  });
+  if (res.ok) {
+    const setCookie = res.headers.get("set-cookie") ?? "";
+    const match = setCookie.match(/gmaps_session=([^;]+)/);
+    if (match) {
+      Astro.cookies.set("gmaps_session", decodeURIComponent(match[1]), { path: "/", httpOnly: true, maxAge: 604800 });
+      return Astro.redirect("/");
+    }
+  }
+  error = res.status === 401 ? "Email atau kata sandi salah." : "Tidak dapat masuk. Coba lagi.";
+}
+---
+<Layout title="Masuk">
+  <div class="grid min-h-svh lg:grid-cols-2">
+    <div class="flex flex-col gap-4 p-6 md:p-10">
+      <div class="flex justify-center gap-2 md:justify-start">
+        <span class="flex items-center gap-2 font-medium">
+          <span class="bg-primary text-primary-foreground flex size-6 items-center justify-center rounded-md">
+            <ScanSearch class="size-4" />
+          </span>
+          GMaps Leads
+        </span>
+      </div>
+      <div class="flex flex-1 items-center justify-center">
+        <div class="w-full max-w-xs">
+          <LoginForm error={error} />
+        </div>
+      </div>
+    </div>
+    <div class="bg-muted relative hidden lg:block">
+      <img
+        src="/login-cover.jpg"
+        alt="Ilustrasi abstrak peta dan titik lokasi"
+        class="absolute inset-0 h-full w-full object-cover dark:brightness-[0.2] dark:grayscale"
+      />
+    </div>
+  </div>
+</Layout>

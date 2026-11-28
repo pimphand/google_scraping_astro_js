@@ -1,0 +1,44 @@
+---
+/**
+ * App shell: sidebar-07 DashboardShell for authed pages,
+ * bare centered container for public pages (login).
+ */
+import '../styles/globals.css'
+import DashboardShell from '../components/DashboardShell.vue'
+
+interface Props {
+  title: string
+  user?: { email: string; name?: string | null; roles: string[] } | null
+}
+
+const { title, user = null } = Astro.props as Props
+const authed = user != null
+const displayName = (user?.name || user?.email?.split('@')[0] || '').trim()
+---
+<html lang="id"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>{title} — GMaps Leads</title>
+<script is:inline>
+  try {
+    var t = localStorage.getItem('gmaps-theme')
+    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    if (t === 'dark') document.documentElement.classList.add('dark')
+  } catch (e) { /* default terang */ }
+</script>
+</head>
+<body>
+{authed ? (
+  <DashboardShell client:load title={title} currentPath={Astro.url.pathname} userName={displayName} userEmail={user.email}>
+    <div class="mx-auto w-full max-w-6xl">
+      <div class="mb-4">
+        <h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+        <div class="text-muted-foreground text-sm"><slot name="desc" /></div>
+      </div>
+      <slot />
+    </div>
+  </DashboardShell>
+) : (
+  <slot />
+)}
+</body></html>

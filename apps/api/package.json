@@ -1,0 +1,29 @@
+{
+  "name": "@gmaps/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=../../.env src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "echo ok"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "^11.3.0",
+    "@gmaps/database": "*",
+    "@gmaps/providers": "*",
+    "@gmaps/validation": "*",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.2.0",
+    "playwright": "1.63.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.3"
+  }
+}

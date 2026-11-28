@@ -1,0 +1,170 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { api, sessionCookie } from "../lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+
+const ctx = sessionCookie(Astro);
+const me = await api(ctx, "/api/auth/me");
+if (!me.data || (me.data as { user: unknown }).user == null) return Astro.redirect("/login");
+const user = (me.data as { user: { email: string; name?: string | null; roles: string[] } }).user;
+const sp = Astro.url.searchParams;
+const [res, citiesRes] = await Promise.all([
+  api(ctx, "/api/businesses?" + sp.toString()),
+  api(ctx, "/api/businesses/cities"),
+]);
+const cities = ((citiesRes.data ?? {}) as { cities?: string[] }).cities ?? [];
+const view = sp.get("view") === "map" ? "map" : "table";
+const d = (res.data ?? {}) as {
+  error?: unknown; total: number; page: number; limit: number;
+  rows: Array<Record<string, string | number | null>>;
+};
+// Tampilan peta: titik dari lat/lng yang tersimpan, dihitung ke SVG tanpa library peta.
+const mapPoints = (d.rows ?? []).filter((b) => typeof b.lat === "number" && typeof b.lng === "number") as Array<{ name: string; lat: number; lng: number }>;
+const bounds = mapPoints.length ? {
+  minLat: Math.min(...mapPoints.map((p) => p.lat)), maxLat: Math.max(...mapPoints.map((p) => p.lat)),
+  minLng: Math.min(...mapPoints.map((p) => p.lng)), maxLng: Math.max(...mapPoints.map((p) => p.lng)),
+} : null;
+const project = (lat: number, lng: number) => {
+  if (!bounds) return { x: 0, y: 0 };
+  const w = 800, h = 480, pad = 30;
+  const dLng = bounds.maxLng - bounds.minLng || 0.0001;
+  const dLat = bounds.maxLat - bounds.minLat || 0.0001;
+  return {
+    x: pad + ((lng - bounds.minLng) / dLng) * (w - 2 * pad),
+    y: pad + ((bounds.maxLat - lat) / dLat) * (h - 2 * pad),
+  };
+};
+const rows = d.rows ?? [];
+const total = d.total ?? 0;
+const page = d.page ?? 1;
+const limit = d.limit ?? 20;
+const pages = Math.max(1, Math.ceil(total / limit));
+const q = sp.get("q") ?? "";
+const city = sp.get("city") ?? "";
+const category = sp.get("category") ?? "";
+const minRating = sp.get("minRating") ?? "";
+const sort = sp.get("sort") ?? "created";
+const order = sp.get("order") ?? "desc";
+const hasWebsite = sp.get("hasWebsite") ?? "";
+const hasPhone = sp.get("hasPhone") ?? "";
+const pageHref = (p: number) => {
+  const next = new URLSearchParams(sp.toString());
+  next.set("page", String(p));
+  return "/businesses?" + next.toString();
+};
+const viewHref = (v: "table" | "map") => {
+  const next = new URLSearchParams(sp.toString());
+  next.set("view", v);
+  next.delete("page");
+  return "/businesses?" + next.toString();
+};
+const exportQs = sp.toString();
+const start = total === 0 ? 0 : (page - 1) * limit + 1;
+const end = Math.min(total, page * limit);
+const selectCls = "border-input bg-background flex h-9 rounded-md border px-3 py-1 text-sm shadow-xs";
+---
+<Layout title="Direktori Bisnis" user={user}>
+  <p slot="desc">{total} bisnis · halaman {page} dari {pages} · menampilkan {start}–{end}</p>
+  <Card>
+    <CardHeader><CardTitle>Filter</CardTitle></CardHeader>
+    <CardContent>
+      <form method="get" class="flex flex-wrap items-end gap-3">
+        <label class="grid gap-1 text-xs font-medium">Pencarian<Input name="q" value={q} placeholder="nama bisnis…" /></label>
+        <label class="grid gap-1 text-xs font-medium">Kota
+          <select name="city" class={selectCls}>
+            <option value="" selected={!city}>Semua kota</option>
+            {cities.map((c) => <option value={c} selected={city === c}>{c}</option>)}
+          </select>
+        </label>
+        <label class="grid gap-1 text-xs font-medium">Kategori<Input name="category" value={category} placeholder="kategori…" /></label>
+        <label class="grid gap-1 text-xs font-medium">Min. rating
+          <select name="minRating" class={selectCls}>
+            <option value="" selected={!minRating}>Semua</option>
+            {["3", "3.5", "4", "4.5"].map((v) => <option value={v} selected={minRating === v}>≥ {v}</option>)}
+          </select>
+        </label>
+        <label class="grid gap-1 text-xs font-medium">Website
+          <select name="hasWebsite" class={selectCls}>
+            <option value="" selected={!hasWebsite}>Semua</option>
+            <option value="true" selected={hasWebsite === "true"}>Ada</option>
+            <option value="false" selected={hasWebsite === "false"}>Tidak ada</option>
+          </select>
+        </label>
+        <label class="grid gap-1 text-xs font-medium">Telepon
+          <select name="hasPhone" class={selectCls}>
+            <option value="" selected={!hasPhone}>Semua</option>
+            <option value="true" selected={hasPhone === "true"}>Ada</option>
+            <option value="false" selected={hasPhone === "false"}>Tidak ada</option>
+          </select>
+        </label>
+        <label class="grid gap-1 text-xs font-medium">Urut
+          <select name="sort" class={selectCls}>
+            {["created", "rating", "reviews", "name"].map((v) => <option value={v} selected={sort === v}>{v}</option>)}
+          </select>
+        </label>
+        <input type="hidden" name="view" value={view} />
+        <Button type="submit">Terapkan</Button>
+        <Button variant="ghost" as-child><a href="/businesses">Reset</a></Button>
+        <span class="flex-1"></span>
+        <Button variant="outline" as-child><a href={"/exports/businesses.csv" + (exportQs ? "?" + exportQs : "")}>Export CSV</a></Button>
+        <Button variant="outline" as-child><a href={"/exports/businesses.json" + (exportQs ? "?" + exportQs : "")}>Export JSON</a></Button>
+      </form>
+    </CardContent>
+  </Card>
+
+  <Card class="mt-4">
+    <CardContent class="pt-6">
+      <div class="flex gap-2 pb-4">
+        <Button variant={view === "table" ? "default" : "outline"} size="sm" as-child><a href={viewHref("table")}>Tabel</a></Button>
+        <Button variant={view === "map" ? "default" : "outline"} size="sm" as-child><a href={viewHref("map")}>Peta</a></Button>
+      </div>
+      {d.error ? (
+        <p class="text-sm text-destructive">Filter tidak valid. <a class="underline" href="/businesses">Reset filter</a>.</p>
+      ) : view === "map" ? (
+        mapPoints.length === 0 ? (
+          <p class="text-center text-sm text-muted-foreground">Tidak ada bisnis dengan koordinat pada halaman ini.</p>
+        ) : (
+          <div>
+            <svg viewBox="0 0 800 480" class="h-auto w-full rounded-md border bg-muted/40" role="img" aria-label="Peta sebaran bisnis">
+              {mapPoints.map((p) => {
+                const { x, y } = project(p.lat, p.lng);
+                return <circle cx={x} cy={y} r="6" class="fill-primary stroke-background" stroke-width="2"><title>{p.name}</title></circle>;
+              })}
+            </svg>
+            <p class="pt-2 text-xs text-muted-foreground">{mapPoints.length} titik dari {rows.length} bisnis di halaman ini. Arahkan kursor ke titik untuk melihat nama.</p>
+          </div>
+        )
+      ) : rows.length === 0 ? (
+        <p class="text-center text-sm text-muted-foreground">Tidak ada hasil. Ubah kata kunci atau reset filter.</p>
+      ) : (
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead>Nama</TableHead><TableHead>Kategori</TableHead><TableHead>Kota</TableHead>
+            <TableHead class="text-right">Rating</TableHead><TableHead class="text-right">Ulasan</TableHead><TableHead>Telepon</TableHead><TableHead>Website</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {rows.map((b) => (
+              <TableRow>
+                <TableCell class="max-w-55 truncate font-medium" title={String(b.name ?? "")}>{b.name}</TableCell>
+                <TableCell>{b.category ?? "–"}</TableCell>
+                <TableCell>{b.city ?? "–"}</TableCell>
+                <TableCell class="text-right tabular-nums">{b.rating ?? "–"}</TableCell>
+                <TableCell class="text-right tabular-nums">{b.reviewCount ?? b.review_count ?? "–"}</TableCell>
+                <TableCell>{b.phone ? <span class="block max-w-35 truncate" title={String(b.phone)}>{b.phone}</span> : <Badge variant="outline">tanpa telp</Badge>}</TableCell>
+                <TableCell>{b.website ? <a class="underline" href={String(b.website)} target="_blank" rel="noopener">buka</a> : <Badge variant="outline">tanpa web</Badge>}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      <div class="flex items-center gap-2 pt-4 text-sm text-muted-foreground">
+        {page > 1 ? <Button variant="outline" size="sm" as-child><a href={pageHref(page - 1)}>← Sebelumnya</a></Button> : <Button variant="outline" size="sm" disabled>← Sebelumnya</Button>}
+        {page < pages ? <Button variant="outline" size="sm" as-child><a href={pageHref(page + 1)}>Berikutnya →</a></Button> : <Button variant="outline" size="sm" disabled>Berikutnya →</Button>}
+      </div>
+    </CardContent>
+  </Card>
+</Layout>
