@@ -4,27 +4,64 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     image: ${API_IMAGE:-gmaps-api:local}
+    restart: unless-stopped
+    init: true
     environment:
+      NODE_ENV: production
       PORT: 3001
       TRUST_PROXY: "true"
-      DATABASE_URL: ${DATABASE_URL}
-      AUTH_SECRET: ${AUTH_SECRET}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
       LIGHTPANDA_CDP_URL: ws://lightpanda:9222
-    depends_on: [redis, lightpanda]
-    networks: [default, database_network]
+    expose:
+      - "3001"
+    depends_on:
+      redis:
+        condition: service_healthy
+      lightpanda:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+      - database_network
+
   lightpanda:
     image: lightpanda/browser:latest
     command: lightpanda serve --host 0.0.0.0 --port 9222 --obey-robots --log-format pretty --log-level info
     environment:
       LIGHTPANDA_DISABLE_TELEMETRY: "true"
     restart: unless-stopped
+    expose:
+      - "9222"
+    security_opt:
+      - no-new-privileges:true
+
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+
   nginx:
     image: nginx:alpine
-    ports: ["3000:80"]
-    volumes: [./infrastructure/nginx.conf:/etc/nginx/conf.d/default.conf:ro]
-    depends_on: [api]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:80"
+    volumes:
+      - ./infrastructure/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+    security_opt:
+      - no-new-privileges:true
+
 networks:
   database_network:
     external: true
