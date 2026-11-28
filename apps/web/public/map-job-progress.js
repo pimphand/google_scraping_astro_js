@@ -10,7 +10,8 @@
     searching: "Mencari daftar tempat",
     detail: "Membaca detail tempat",
     saving: "Menyimpan ke direktori",
-    done: "Selesai",
+    completed: "Selesai",
+    failed: "Proses berhenti",
   };
   var terminal = ["completed", "failed", "blocked", "cancelled"];
   var setText = function (selector, value) {

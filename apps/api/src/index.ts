@@ -210,7 +210,8 @@ app.post("/api/jobs/maps", async (req, reply) => {
       job.status = "running";
       job.stage = "searching";
       if (db) await db.update(scrapingJobs).set({status:"running"}).where(eq(scrapingJobs.id,job.id));
-      const scraped = await scrapeMaps(url, progress => {
+      const scraped = await scrapeMaps(url, (progress, stage) => {
+        job.stage = stage;
         job.total = progress.total;
         job.processed = progress.processed;
         job.progress = progress.total ? Math.round(progress.processed / progress.total * 100) : 0;

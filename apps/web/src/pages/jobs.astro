@@ -49,7 +49,7 @@ if (Astro.request.method === "POST" && canCreate) {
       const response = await api(ctx,"/api/jobs/maps",{method:"POST",body:{url:links[0]}});
       const data = response.data as {error?:string;job?:{id:string}};
       if (response.status >= 400 || !data.job) throw new Error(data.error ?? "Job gagal dibuat.");
-      Astro.cookies.set("mapsJobId",data.job.id,{httpOnly:true,sameSite:"lax",path:"/",maxAge:3600});
+      return Astro.redirect(`/jobs/maps/${encodeURIComponent(data.job.id)}`, 303);
     } catch (e) { error = e instanceof Error ? e.message : "Job gagal dibuat."; }
   } else if (mode === "single" && searchAvailable) {
     const city = String(form.get("city") ?? "").trim();
@@ -82,7 +82,7 @@ if (Astro.request.method === "POST" && canCreate) {
   }
 }
 const hist = await api(ctx, "/api/jobs");
-type Job = { id: string; type?: string; status?: string; resultCount?: number; result_count?: number; createdAt?: string; created_at?: string };
+type Job = { id: string; type?: string; params?: { type?: string; source?: string }; status?: string; resultCount?: number; result_count?: number; createdAt?: string; created_at?: string };
 const jobs = (((hist.data as { jobs?: Job[] }).jobs) ?? []).slice(0, 30);
 const toneFor = (st: string) =>
   st === "completed" ? "default" : st === "failed" ? "destructive" : st === "running" ? "secondary" : "outline";
@@ -164,15 +164,16 @@ const toneFor = (st: string) =>
         <p class="text-center text-sm text-muted-foreground">Belum ada job.{canCreate ? " Jalankan pencarian pertama lewat kartu di atas." : ""}</p>
       ) : (
         <Table>
-          <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>Tipe</TableHead><TableHead>Status</TableHead><TableHead class="text-right">Hasil</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>Tipe</TableHead><TableHead>Status</TableHead><TableHead class="text-right">Hasil</TableHead><TableHead>Waktu</TableHead><TableHead>Proses</TableHead></TableRow></TableHeader>
           <TableBody>
             {jobs.map((j) => (
               <TableRow>
                 <TableCell class="max-w-30 truncate" title={String(j.id)}>{String(j.id).slice(0, 8)}…</TableCell>
-                <TableCell>{String(j.type ?? "–")}</TableCell>
+                <TableCell>{j.params?.source === "google_maps" ? "Google Maps" : j.type ?? j.params?.type ?? "–"}</TableCell>
                 <TableCell><Badge variant={toneFor(String(j.status ?? ""))}>{String(j.status ?? "–")}</Badge></TableCell>
                 <TableCell class="text-right tabular-nums">{String(j.resultCount ?? j.result_count ?? "–")}</TableCell>
                 <TableCell class="text-muted-foreground">{String(j.createdAt ?? j.created_at ?? "–").slice(0, 19).replace("T", " ")}</TableCell>
+                <TableCell>{j.params?.source === "google_maps" && <a class="whitespace-nowrap underline underline-offset-4" href={`/jobs/maps/${encodeURIComponent(j.id)}`} aria-label={`Lihat proses job ${j.id}`}>Lihat proses</a>}</TableCell>
               </TableRow>
             ))}
           </TableBody>

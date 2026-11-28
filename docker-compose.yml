@@ -49,7 +49,7 @@ services:
 
   lightpanda:
     image: lightpanda/browser:latest
-    command: lightpanda serve --host 0.0.0.0 --port 9222 --obey-robots --log-format pretty --log-level info
+    command: lightpanda serve --host 0.0.0.0 --advertise-host lightpanda --port 9222 --obey-robots --log-format pretty --log-level info
     environment:
       LIGHTPANDA_DISABLE_TELEMETRY: "true"
     restart: unless-stopped

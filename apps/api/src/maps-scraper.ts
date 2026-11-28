@@ -80,13 +80,13 @@ export async function readListings(page: Page, accessBlocked = () => false, onPr
   }
 }
 
-export async function scrapeMaps(url: string, onProgress = (_progress: {total:number;processed:number}) => {}) {
+export async function scrapeMaps(url: string, onProgress = (_progress: {total:number;processed:number}, _stage: "searching" | "detail") => {}) {
   let browser: import("playwright").Browser;
   const endpoint = process.env.LIGHTPANDA_CDP_URL ?? "ws://127.0.0.1:9222";
   try {
     browser = await chromium.connectOverCDP(endpoint, { timeout: 10000 });
-  } catch {
-    throw new Error("Lightpanda belum berjalan. Jalankan: lightpanda serve --host 127.0.0.1 --port 9222", { cause: "browser-missing" });
+  } catch (cause) {
+    throw new Error("Koneksi CDP ke Lightpanda gagal. Periksa status Lightpanda dan konfigurasi hostname CDP.", { cause });
   }
   let page: Page | undefined;
   try {
@@ -103,8 +103,8 @@ export async function scrapeMaps(url: string, onProgress = (_progress: {total:nu
     try {
       await page.goto(url, {waitUntil:"domcontentloaded",timeout:30000});
       if (blocked) throw new AccessBlocked("Google membatasi akses.");
-      const result = await readListings(page, () => blocked, onProgress);
-      onProgress({total:result.rows.length,processed:0});
+      const result = await readListings(page, () => blocked, progress => onProgress(progress, "searching"));
+      onProgress({total:result.rows.length,processed:0}, "detail");
       let processed = 0;
       for (const row of result.rows) {
         if (blocked) throw new AccessBlocked("Google membatasi akses.");
@@ -113,7 +113,7 @@ export async function scrapeMaps(url: string, onProgress = (_progress: {total:nu
         if (blocked || /\/(sorry|consent)\//.test(page.url()) ||
             await page.locator('iframe[src*="recaptcha"],form[action*="sorry"]').first().isVisible())
           throw new AccessBlocked("Google membatasi akses.");
-        if (!response?.ok()) { processed++; onProgress({total:result.rows.length,processed}); continue; }
+        if (!response?.ok()) { processed++; onProgress({total:result.rows.length,processed}, "detail"); continue; }
         const panel = page.getByRole("main").filter({has:page.locator("h1")}).first();
         await panel.waitFor({state:"visible",timeout:10000}).catch(() => {});
         if (await page.getByText(/unusual traffic|not a robot|traffic yang tidak wajar|bukan robot|access denied/i).first().isVisible())
@@ -173,7 +173,7 @@ export async function scrapeMaps(url: string, onProgress = (_progress: {total:nu
             address:data.address, city:data.city, website:data.website});
         }
         processed++;
-        onProgress({total:result.rows.length,processed});
+        onProgress({total:result.rows.length,processed}, "detail");
         await page.waitForTimeout(1000);
       }
       if (blocked) throw new AccessBlocked("Google membatasi akses.");

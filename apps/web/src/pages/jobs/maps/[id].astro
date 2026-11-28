@@ -16,14 +16,17 @@ type MapsJob = { id: string; status: string; stage: string; progress: number; to
 const id = Astro.params.id ?? "";
 const r = await api(ctx, `/api/jobs/maps/${encodeURIComponent(id)}`);
 const job = r.status === 200 ? (r.data as { job: MapsJob }).job : null;
-const notFound = r.status === 404;
+const history = r.status === 404 && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
+  ? await api(ctx, `/api/jobs/${encodeURIComponent(id)}`) : null;
+const saved = history?.status === 200 ? (history.data as { job: { status: string; resultCount: number; params?: { source?: string } } }).job : null;
 
 const stageLabel: Record<string, string> = {
   queued: "Menunggu antrean",
   searching: "Mencari daftar tempat",
   detail: "Membaca detail tempat",
   saving: "Menyimpan ke direktori",
-  done: "Selesai",
+  completed: "Selesai",
+  failed: "Proses berhenti",
 };
 const toneFor = (st: string) =>
   st === "completed" ? "default" : st === "failed" || st === "blocked" ? "destructive" : "secondary";
@@ -35,9 +38,14 @@ const terminal = (st: string) => ["completed", "failed", "blocked", "cancelled"]
     <a class="underline" href="/jobs">Scraping Jobs</a> / <span>Detail</span>
   </nav>
 
-  {notFound || !job ? (
+  {!job ? (
     <Card>
-      <CardHeader><CardTitle>Job tidak ditemukan</CardTitle><CardDescription>Job mungkin sudah kedaluwarsa atau bukan milik akun ini.</CardDescription></CardHeader>
+      {saved?.params?.source === "google_maps" ? (
+        <CardHeader>
+          <CardTitle>Riwayat Pengambilan Google Maps</CardTitle>
+          <CardDescription>Status terakhir {saved.status}. {saved.resultCount} hasil tercatat. Progres langsung sudah tidak tersedia.</CardDescription>
+        </CardHeader>
+      ) : <CardHeader><CardTitle>Job tidak ditemukan</CardTitle><CardDescription>Job mungkin sudah kedaluwarsa atau bukan milik akun ini.</CardDescription></CardHeader>}
       <CardContent><a href="/jobs"><Button variant="outline">Kembali ke Scraping Jobs</Button></a></CardContent>
     </Card>
   ) : (
@@ -61,7 +69,7 @@ const terminal = (st: string) => ["completed", "failed", "blocked", "cancelled"]
             <div><dt class="text-muted-foreground">Tersimpan</dt><dd class="font-medium" data-saved>{job.saved}/{job.saveTotal}</dd></div>
           </dl>
           <p role="alert" class:list={["rounded-md bg-destructive/10 p-3 text-sm text-destructive", { hidden: !job.error }]} data-error>{job.error ?? ""}</p>
-          <p class="text-xs text-muted-foreground" data-updated>Memperbarui otomatis setiap 2 detik.</p>
+          {!terminal(job.status) && <p class="text-xs text-muted-foreground" data-updated>Memperbarui otomatis setiap 2 detik.</p>}
         </CardContent>
       </Card>
 
