@@ -1,6 +1,6 @@
 name: cd
 # Push ke main → build & push image API ke GHCR → SSH ke server Ubuntu →
-# pull + up -d. Secrets yang wajib diisi (repo Settings → Secrets → Actions):
+# pull API, build web, dan recreate Nginx. Secrets yang wajib diisi (repo Settings → Secrets → Actions):
 #   SSH_HOST, SSH_USER, SSH_KEY (private key), SSH_PORT (opsional, default 22),
 #   APP_DIR (opsional, default /opt/gmaps),
 #   GHCR_USER + GHCR_TOKEN (opsional, hanya bila image GHCR masih private).
@@ -65,5 +65,7 @@ jobs:
           fi
           export API_IMAGE="$IMAGE_REF"
           docker compose pull api
-          docker compose up -d
+          docker compose up -d --build web
+          docker compose up -d --no-deps --force-recreate nginx
+          curl --fail --silent --show-error --location --max-time 10 --retry 6 --retry-all-errors --output /dev/null http://127.0.0.1:3000/
           docker image prune -f

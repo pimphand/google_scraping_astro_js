@@ -13,7 +13,7 @@ RUN npm ci
 FROM deps AS build
 COPY tsconfig.base.json ./
 COPY apps/web ./apps/web
-RUN npm run build --workspace=@gmaps/web
+RUN npm run build --workspace=@gmaps/web && test -s apps/web/dist/server/entry.mjs
 
 FROM node:22-alpine AS runner
 WORKDIR /app
