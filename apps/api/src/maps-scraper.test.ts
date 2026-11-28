@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { AccessBlocked, cityFromAddress, readListings, searchUrl } from "./maps-scraper.js";
-import type { Page } from "playwright";
+import { errors, type Page } from "playwright";
 
 it("accepts a copied search link and rejects other origins", () => {
   const link = "https://www.google.com/maps/search/sekolah/@-7.6388243,111.5297242,13z/data=!3m1!4b1";
@@ -38,8 +38,15 @@ function feedFixture(batches: number[][], hasEnd = true) {
   const wait = vi.fn(async () => {step = Math.min(step + 1, batches.length - 1);});
   const page = {locator: () => locator, getByRole: () => locator,
     getByText: (pattern: RegExp) => pattern.test("reached the end of the list") ? end : locator, waitForTimeout: wait};
-  return {page: page as unknown as Page, wait};
+  return {page: page as unknown as Page, wait, waitFor: locator.waitFor};
 }
+
+it("reports a missing results panel after a locator timeout", async () => {
+  const {page, waitFor} = feedFixture([[]]);
+  waitFor.mockRejectedValue(new errors.TimeoutError("locator timed out"));
+  await expect(readListings(page)).rejects.toThrow("Panel hasil tidak muncul.");
+  await expect(readListings(page, () => true)).rejects.toBeInstanceOf(AccessBlocked);
+});
 
 it("collects replaced and overlapping cards beyond the first 100", async () => {
   const {page} = feedFixture([Array.from({length:100}, (_, i) => i), [99,100,101]]);

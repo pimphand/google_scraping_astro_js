@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chromium, type Page } from "playwright";
+import { chromium, errors, type Page } from "playwright";
 import { parseMapsUrl, type Business, type BusinessData } from "@gmaps/providers";
 
 export function searchUrl(input: unknown): string {
@@ -32,7 +32,16 @@ export async function readListings(page: Page, accessBlocked = () => false, onPr
   const denied = page.getByText(/unusual traffic|not a robot|traffic yang tidak wajar|bukan robot|access denied/i).first();
   const empty = page.getByText(/no results found|tidak ada hasil|can't find/i).first();
   const challenge = page.locator('iframe[src*="recaptcha"], form[action*="sorry"]').first();
-  await cards.first().or(denied).or(empty).or(challenge).first().waitFor({state:"visible",timeout:20000});
+  try {
+    await cards.first().or(denied).or(empty).or(challenge).first().waitFor({state:"visible",timeout:20000});
+  } catch (cause) {
+    if (!(cause instanceof errors.TimeoutError)) throw cause;
+    if (accessBlocked() || await denied.isVisible() || await challenge.isVisible()) throw new AccessBlocked("Google membatasi akses.");
+    if (!await cards.first().isVisible() && !await empty.isVisible()) {
+      const detail = await feed.isVisible() ? "Panel hasil terlihat, tetapi kartu tempat tidak terbaca." : "Panel hasil tidak muncul.";
+      throw new Error(`Google Maps belum menampilkan hasil yang bisa dibaca dalam 20 detik. ${detail}`, { cause });
+    }
+  }
   const rows = new Map<string, Business>();
   const deadline = Date.now() + 120_000;
   let idle = 0;
