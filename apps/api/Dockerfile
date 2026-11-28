@@ -19,21 +19,23 @@ RUN npm run build --workspace=@gmaps/validation \
  && npm run build --workspace=@gmaps/providers \
  && npm run build --workspace=@gmaps/database \
  && npm run build --workspace=@gmaps/api
+# Replace the workspace symlinks in node_modules/@gmaps with real package dirs so the
+# runtime image needs neither packages/ nor symlinks to resolve @gmaps/*.
+RUN set -eu; \
+    for p in validation providers database; do \
+      rm -rf "node_modules/@gmaps/$p"; \
+      mkdir -p "node_modules/@gmaps/$p"; \
+      cp packages/$p/package.json "node_modules/@gmaps/$p/package.json"; \
+      cp -R packages/$p/dist "node_modules/@gmaps/$p/dist"; \
+      if [ -d packages/$p/node_modules ]; then cp -R packages/$p/node_modules "node_modules/@gmaps/$p/node_modules"; fi; \
+    done; \
+    rm -f node_modules/@gmaps/api
 
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/apps/api/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
-# @gmaps/* in node_modules are symlinks to packages/*, so the workspace packages must exist at runtime
-COPY --from=build /app/packages/validation/package.json ./packages/validation/package.json
-COPY --from=build /app/packages/validation/dist ./packages/validation/dist
-COPY --from=build /app/packages/validation/node_modules ./packages/validation/node_modules
-COPY --from=build /app/packages/providers/package.json ./packages/providers/package.json
-COPY --from=build /app/packages/providers/dist ./packages/providers/dist
-COPY --from=build /app/packages/providers/node_modules ./packages/providers/node_modules
-COPY --from=build /app/packages/database/package.json ./packages/database/package.json
-COPY --from=build /app/packages/database/dist ./packages/database/dist
 COPY --from=build /app/apps/api/package.json ./
 USER node
 EXPOSE 3001
